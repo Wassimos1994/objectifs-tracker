@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#F5F6F8">
+  <title>Mes Objectifs & Tâches</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body, #root { width: 100%; height: 100%; overflow-x: hidden; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    input, select, textarea, button { font-family: inherit; }
+    input[type="date"] { -webkit-appearance: none; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-thumb { background: #D1D5DB; border-radius: 4px; }
+    @media (prefers-color-scheme: dark) { meta[name="theme-color"] { content: "#0F1117"; } }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel" data-type="module">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+
+
+/* ═══════════════════════════════════════════════════════
+   OBJECTIFS & TÂCHES PRO — v4
+   Full Config: custom categories, task types, team,
+   tags, pomodoro settings, data export/import
+   ═══════════════════════════════════════════════════════ */
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+const now = () => new Date().toISOString().slice(0,10);
+const daysBtw = (a,b) => Math.ceil((new Date(a+"T12:00:00")-new Date(b+"T12:00:00"))/864e5);
+const dLeft = (d) => d ? daysBtw(d,now()) : Infinity;
+const pct = (a,b) => b===0?0:Math.round((a/b)*100);
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+const fmtD = (d) => { if(!d)return""; try{return new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"});}catch{return d;} };
+const fmtS = (d) => { if(!d)return""; try{return new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});}catch{return d;} };
+const wkStart = (d) => { const dt=new Date(d+"T12:00:00");const dy=dt.getDay();dt.setDate(dt.getDate()-dy+(dy===0?-6:1));return dt.toISOString().slice(0,10); };
+const moKey = (d) => d?d.slice(0,7):"";
+const pad2 = (n) => String(n).padStart(2,"0");
+const ff = "'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif";
+const btnB = {border:"none",cursor:"pointer",fontFamily:ff,fontWeight:600,transition:"all .15s",display:"inline-flex",alignItems:"center",justifyContent:"center",gap:6};
+
+/* ── Default config ── */
+const DEFAULT_CATS = [
+  {id:"business",label:"Business",icon:"💼",color:"#4F46E5"},
+  {id:"finance",label:"Finance",icon:"💰",color:"#D97706"},
+  {id:"fitness",label:"Fitness",icon:"💪",color:"#059669"},
+  {id:"education",label:"Formation",icon:"📚",color:"#7C3AED"},
+  {id:"personal",label:"Personnel",icon:"🏠",color:"#EC4899"},
+];
+const DEFAULT_TASK_TYPES = [
+  {id:"action",label:"Action",icon:"⚡",color:"#4F46E5"},
+  {id:"call",label:"Appel",icon:"📞",color:"#059669"},
+  {id:"email",label:"Email",icon:"📧",color:"#D97706"},
+  {id:"meeting",label:"Réunion",icon:"👥",color:"#7C3AED"},
+  {id:"research",label:"Recherche",icon:"🔍",color:"#EC4899"},
+  {id:"document",label:"Document",icon:"📄",color:"#6B7280"},
+];
+const DEFAULT_TAGS = [
+  {id:"urgent",label:"Urgent",color:"#DC2626"},
+  {id:"important",label:"Important",color:"#D97706"},
+  {id:"quick",label:"Rapide",color:"#059669"},
+  {id:"blocked",label:"Bloqué",color:"#6B7280"},
+];
+const DEFAULT_PRIOS = [
+  {id:"high",label:"Haute",color:"#DC2626",dot:"🔴"},
+  {id:"medium",label:"Moyenne",color:"#D97706",dot:"🟡"},
+  {id:"low",label:"Basse",color:"#9CA3AF",dot:"⚪"},
+];
+const DEFAULT_CONFIG = {
+  categories: DEFAULT_CATS,
+  taskTypes: DEFAULT_TASK_TYPES,
+  tags: DEFAULT_TAGS,
+  priorities: DEFAULT_PRIOS,
+  team: [],
+  pomodoro: { work: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 4 },
+  currency: "MAD",
+};
+
+const EMOJI_PICKS = ["💼","💰","💪","📚","🏠","🎯","🚀","📊","🔧","🛒","✈️","🎨","🏗️","📱","🖥️","⚡","📞","📧","👥","🔍","📄","📝","🔔","🏆","❤️","🌍","🔑","📦","🧪","🎓"];
+const COLOR_PICKS = ["#4F46E5","#7C3AED","#EC4899","#DC2626","#D97706","#059669","#0891B2","#6B7280","#1D4ED8","#BE123C","#A16207","#15803D","#0E7490","#374151","#4338CA","#9333EA"];
+
+/* ── Storage ── */
+const SK = "goal-pro-v4";
+function ld() {
+  try { const raw=localStorage.getItem(SK); if(raw) { const d=JSON.parse(raw); d.config={...DEFAULT_CONFIG,...(d.config||{}),pomodoro:{...DEFAULT_CONFIG.pomodoro,...((d.config||{}).pomodoro||{})},categories:(d.config||{}).categories||DEFAULT_CATS,taskTypes:(d.config||{}).taskTypes||DEFAULT_TASK_TYPES,tags:(d.config||{}).tags||DEFAULT_TAGS,priorities:(d.config||{}).priorities||DEFAULT_PRIOS,team:(d.config||{}).team||[]}; return d; } } catch(e){console.error(e);}
+  return {goals:[],tasks:[],habits:[],notes:{},archived:[],pomodoroLog:{},config:{...DEFAULT_CONFIG}};
+}
+function sv(d) { try{localStorage.setItem(SK,JSON.stringify(d));}catch(e){console.error(e);} }
+
+/* ── Themes ── */
+const light = {bg:"#F5F6F8",white:"#FFFFFF",b1:"#E5E7EB",b2:"#D1D5DB",t1:"#111827",t2:"#4B5563",t3:"#9CA3AF",pr:"#4F46E5",prl:"#EEF2FF",prm:"#818CF8",ok:"#059669",okl:"#ECFDF5",wa:"#D97706",wal:"#FFFBEB",er:"#DC2626",erl:"#FEF2F2",sh:"0 1px 3px rgba(0,0,0,.05)",sh2:"0 4px 14px rgba(0,0,0,.08)",overlay:"rgba(17,24,39,.35)"};
+const dark = {bg:"#0F1117",white:"#1A1D27",b1:"#2A2D3A",b2:"#3A3D4A",t1:"#F1F3F5",t2:"#A0A4B0",t3:"#6B7080",pr:"#818CF8",prl:"#1E1B4B",prm:"#6366F1",ok:"#34D399",okl:"#064E3B",wa:"#FBBF24",wal:"#451A03",er:"#F87171",erl:"#450A0A",sh:"0 1px 3px rgba(0,0,0,.3)",sh2:"0 4px 14px rgba(0,0,0,.4)",overlay:"rgba(0,0,0,.55)"};
+
+/* ── SVG Icons ── */
+const I = {
+  dash:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>,
+  focus:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>,
+  goal:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>,
+  task:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>,
+  chart:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>,
+  gear:<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>,
+  plus:<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>,
+  edit:<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
+  trash:<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>,
+  search:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>,
+  sun:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>,
+  moon:<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>,
+  archive:<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>,
+  play:<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>,
+  pause:<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>,
+  reset:<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>,
+  download:<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>,
+  user:<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>,
+  tag:<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>,
+};
+
+const TABS = [
+  {id:"dash",label:"Tableau",icon:I.dash},
+  {id:"focus",label:"Focus",icon:I.focus},
+  {id:"goals",label:"Objectifs",icon:I.goal},
+  {id:"tasks",label:"Tâches",icon:I.task},
+  {id:"track",label:"Suivi",icon:I.chart},
+  {id:"config",label:"Config",icon:I.gear},
+];
+
+/* ── Micro components ── */
+function ProgBar({value,h=6,color,C,style:sx}) {
+  return <div style={{height:h,background:C.b1,borderRadius:h,overflow:"hidden",...sx}}><div style={{height:"100%",borderRadius:h,width:`${clamp(value,0,100)}%`,background:value>=100?C.ok:color||C.pr,transition:"width .5s cubic-bezier(.4,0,.2,1)"}}/></div>;
+}
+function Ring({value,size=56,sw=5,C}) {
+  const r=(size-sw)/2,c=2*Math.PI*r,col=value>=100?C.ok:value>=60?C.pr:C.prm;
+  return <svg width={size} height={size} style={{flexShrink:0}}><circle cx={size/2} cy={size/2} r={r} fill="none" stroke={C.b1} strokeWidth={sw}/><circle cx={size/2} cy={size/2} r={r} fill="none" stroke={col} strokeWidth={sw} strokeDasharray={c} strokeDashoffset={c-(value/100)*c} strokeLinecap="round" style={{transition:"stroke-dashoffset .6s",transform:"rotate(-90deg)",transformOrigin:"center"}}/><text x={size/2} y={size/2} textAnchor="middle" dominantBaseline="central" fill={C.t1} fontSize={size>50?14:11} fontWeight={700} fontFamily={ff}>{value}%</text></svg>;
+}
+function Chip({children,color,bg,style:sx,onClick,C}) {
+  return <span onClick={onClick} style={{display:"inline-flex",alignItems:"center",padding:"3px 10px",borderRadius:20,fontSize:12,fontWeight:600,color:color||C.t2,background:bg||C.b1,whiteSpace:"nowrap",lineHeight:1.4,cursor:onClick?"pointer":"default",...sx}}>{children}</span>;
+}
+function DLBadge({deadline,done,C}) {
+  if(!deadline)return null;const d=dLeft(deadline);
+  if(done)return <Chip C={C} color={C.ok} bg={C.okl}>✓ {fmtS(deadline)}</Chip>;
+  if(d<0)return <Chip C={C} color={C.er} bg={C.erl}>{Math.abs(d)}j retard</Chip>;
+  if(d===0)return <Chip C={C} color={C.wa} bg={C.wal}>Aujourd'hui</Chip>;
+  if(d<=3)return <Chip C={C} color={C.wa} bg={C.wal}>{d}j</Chip>;
+  return <Chip C={C}>{fmtS(deadline)}</Chip>;
+}
+function Card({children,style:sx,C,onClick}) {
+  return <div onClick={onClick} style={{background:C.white,borderRadius:12,padding:16,boxShadow:C.sh,border:`1px solid ${C.b1}`,...sx}}>{children}</div>;
+}
+function Overlay({open,onClose,title,C,children}) {
+  if(!open)return null;
+  return <div style={{position:"fixed",inset:0,zIndex:1000,background:C.overlay,backdropFilter:"blur(6px)",display:"flex",alignItems:"flex-end",justifyContent:"center"}} onClick={onClose}>
+    <div style={{background:C.white,borderRadius:"20px 20px 0 0",width:"100%",maxWidth:480,maxHeight:"88vh",overflow:"auto",boxShadow:C.sh2}} onClick={e=>e.stopPropagation()}>
+      <div style={{padding:"16px 20px 12px",borderBottom:`1px solid ${C.b1}`,display:"flex",justifyContent:"space-between",alignItems:"center",position:"sticky",top:0,background:C.white,zIndex:2,borderRadius:"20px 20px 0 0"}}>
+        <h3 style={{margin:0,fontSize:17,fontWeight:700,color:C.t1}}>{title}</h3>
+        <button onClick={onClose} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:8}}>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
+        </button>
+      </div>
+      <div style={{padding:"16px 20px 28px"}}>{children}</div>
+    </div>
+  </div>;
+}
+function FG({label,children,hint,C}) {
+  return <div style={{marginBottom:16}}><label style={{display:"block",fontSize:13,fontWeight:600,color:C.t1,marginBottom:6}}>{label}</label>{children}{hint&&<p style={{margin:"4px 0 0",fontSize:12,color:C.t3}}>{hint}</p>}</div>;
+}
+function Empty({icon,title,desc,action,onAction,C}) {
+  return <div style={{textAlign:"center",padding:"48px 24px"}}><div style={{fontSize:48,marginBottom:16,opacity:.7}}>{icon}</div><div style={{fontSize:16,fontWeight:700,color:C.t1,marginBottom:6}}>{title}</div><div style={{fontSize:14,color:C.t3,marginBottom:20,lineHeight:1.5}}>{desc}</div>{action&&<button onClick={onAction} style={{...btnB,background:C.pr,color:"#fff",borderRadius:8,padding:"10px 24px",fontSize:14}}>{action}</button>}</div>;
+}
+function Sec({title,action,onAction,C,children}) {
+  return <div style={{marginBottom:14}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,padding:"0 2px"}}><h3 style={{margin:0,fontSize:15,fontWeight:700,color:C.t1}}>{title}</h3>{action&&<button onClick={onAction} style={{...btnB,background:"none",color:C.pr,padding:0,fontSize:13,borderRadius:0}}>{action}</button>}</div>{children}</div>;
+}
+function TRow({t,goal,onTog,onEdit,onDel,showAct,C,cfg}) {
+  const prio=cfg.priorities.find(p=>p.id===t.priority);
+  const tType=cfg.taskTypes.find(tt=>tt.id===t.taskType);
+  const assignee=cfg.team.find(m=>m.id===t.assignee);
+  const taskTags=(t.tags||[]).map(tid=>cfg.tags.find(tg=>tg.id===tid)).filter(Boolean);
+  return (
+    <Card C={C} style={{marginBottom:6,padding:"11px 12px",display:"flex",alignItems:"center",gap:10,opacity:t.done?.5:1}}>
+      <button onClick={onTog} style={{...btnB,width:24,height:24,borderRadius:7,flexShrink:0,border:`2px solid ${t.done?C.ok:C.b2}`,background:t.done?C.okl:"transparent",color:C.ok,fontSize:13,padding:0}}>{t.done?"✓":""}</button>
+      <div style={{flex:1,minWidth:0}}>
+        <div style={{fontSize:14,fontWeight:600,color:t.done?C.t3:C.t1,textDecoration:t.done?"line-through":"none",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{t.title}</div>
+        <div style={{display:"flex",alignItems:"center",gap:4,marginTop:3,flexWrap:"wrap"}}>
+          {goal&&<Chip C={C} color={C.pr} bg={C.prl} style={{fontSize:11}}>↳ {goal.title}</Chip>}
+          {tType&&<Chip C={C} color={tType.color} bg={tType.color+"18"} style={{fontSize:11}}>{tType.icon} {tType.label}</Chip>}
+          {prio&&<Chip C={C} color={prio.color} bg={prio.color+"18"} style={{fontSize:11}}>{prio.dot} {prio.label}</Chip>}
+          {assignee&&<Chip C={C} style={{fontSize:11}}>👤 {assignee.name}</Chip>}
+          {taskTags.map(tg=><Chip key={tg.id} C={C} color={tg.color} bg={tg.color+"18"} style={{fontSize:10}}>{tg.label}</Chip>)}
+          <DLBadge deadline={t.deadline} done={t.done} C={C}/>
+          {t.subtasks&&t.subtasks.length>0&&<Chip C={C} style={{fontSize:11}}>{t.subtasks.filter(s=>s.done).length}/{t.subtasks.length} sous-tâches</Chip>}
+        </div>
+      </div>
+      {showAct&&<div style={{display:"flex",gap:2,flexShrink:0}}>
+        <button onClick={onEdit} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:6}}>{I.edit}</button>
+        <button onClick={onDel} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:6}}>{I.trash}</button>
+      </div>}
+    </Card>
+  );
+}
+
+/* ══════════════════════════════════════
+   MAIN APP
+   ══════════════════════════════════════ */
+function App() {
+  const [data,setData]=useState(null);
+  const [tab,setTab]=useState("dash");
+  const [modal,setModal]=useState(null);
+  const [confirmDel,setConfirmDel]=useState(null);
+  const [isDark,setIsDark]=useState(false);
+  const [search,setSearch]=useState("");
+  const [showSearch,setShowSearch]=useState(false);
+  const [trackP,setTrackP]=useState("daily");
+
+  useEffect(()=>{setData(ld());},[]);
+  const C=isDark?dark:light;
+  const save=(nd)=>{setData(nd);sv(nd);};
+  const iS={width:"100%",boxSizing:"border-box",padding:"10px 14px",borderRadius:8,border:`1.5px solid ${C.b1}`,background:C.bg,color:C.t1,fontSize:14,fontFamily:ff,outline:"none"};
+
+  if(!data)return <div style={{background:C.bg,minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:ff,color:C.t3}}>Chargement…</div>;
+
+  const cfg=data.config;
+  const catMap=Object.fromEntries(cfg.categories.map(c=>[c.id,c]));
+
+  /* CRUD */
+  const gP=(gid)=>{const ts=data.tasks.filter(t=>t.goalId===gid);const d=ts.filter(t=>t.done).length;return{done:d,total:ts.length,pct:pct(d,ts.length)};};
+  const addGoal=(g)=>save({...data,goals:[...data.goals,{...g,id:uid(),createdAt:now()}]});
+  const updGoal=(g)=>save({...data,goals:data.goals.map(x=>x.id===g.id?{...x,...g}:x)});
+  const delGoal=(id)=>save({...data,goals:data.goals.filter(x=>x.id!==id),tasks:data.tasks.filter(x=>x.goalId!==id)});
+  const archGoal=(id)=>{const g=data.goals.find(x=>x.id===id);if(!g)return;save({...data,goals:data.goals.filter(x=>x.id!==id),archived:[...data.archived,{...g,archivedAt:now()}]});};
+  const restoreGoal=(id)=>{const g=data.archived.find(x=>x.id===id);if(!g)return;const{archivedAt,...rest}=g;save({...data,archived:data.archived.filter(x=>x.id!==id),goals:[...data.goals,rest]});};
+  const addTask=(t)=>save({...data,tasks:[...data.tasks,{...t,id:uid(),createdAt:now(),done:false,completedAt:null,subtasks:t.subtasks||[]}]});
+  const updTask=(t)=>save({...data,tasks:data.tasks.map(x=>x.id===t.id?{...x,...t}:x)});
+  const togTask=(id)=>{const t=data.tasks.find(x=>x.id===id);if(t)save({...data,tasks:data.tasks.map(x=>x.id===id?{...x,done:!x.done,completedAt:!x.done?now():null}:x)});};
+  const delTask=(id)=>save({...data,tasks:data.tasks.filter(x=>x.id!==id)});
+  const togSub=(tid,si)=>{const t=data.tasks.find(x=>x.id===tid);if(!t||!t.subtasks)return;const ns=[...t.subtasks];ns[si]={...ns[si],done:!ns[si].done};save({...data,tasks:data.tasks.map(x=>x.id===tid?{...x,subtasks:ns}:x)});};
+  const addHabit=(h)=>save({...data,habits:[...data.habits,{...h,id:uid(),log:{}}]});
+  const togHabit=(id,date)=>{const h=data.habits.find(x=>x.id===id);if(!h)return;const nl={...h.log};nl[date]=!nl[date];save({...data,habits:data.habits.map(x=>x.id===id?{...x,log:nl}:x)});};
+  const setNote=(date,text)=>save({...data,notes:{...data.notes,[date]:text}});
+  const logPomo=()=>{const t=now();const nl={...data.pomodoroLog};nl[t]=(nl[t]||0)+1;save({...data,pomodoroLog:nl});};
+  const updateConfig=(newCfg)=>save({...data,config:{...cfg,...newCfg}});
+
+  const totalG=data.goals.length,doneG=data.goals.filter(g=>gP(g.id).pct===100).length;
+  const totalT=data.tasks.length,doneT=data.tasks.filter(t=>t.done).length;
+  const overdueT=data.tasks.filter(t=>!t.done&&dLeft(t.deadline)<0).length;
+  const todayTasks=data.tasks.filter(t=>!t.done&&t.deadline===now());
+  const sq=search.toLowerCase().trim();
+  const filteredGoals=sq?data.goals.filter(g=>g.title.toLowerCase().includes(sq)):data.goals;
+  const filteredTasks=sq?data.tasks.filter(t=>t.title.toLowerCase().includes(sq)):data.tasks;
+
+  const handleSave=(item)=>{
+    if(modal.type==="goal")modal.item?updGoal(item):addGoal(item);
+    else if(modal.type==="task")modal.item?updTask(item):addTask(item);
+    else if(modal.type==="habit")addHabit(item);
+    setModal(null);
+  };
+
+  const prodScore=(()=>{let s=totalT>0?pct(doneT,totalT):50;if(overdueT>0)s=Math.max(0,s-overdueT*5);let streak=0;for(let i=0;i<60;i++){const d=new Date();d.setDate(d.getDate()-i);if(data.tasks.some(t=>t.completedAt===d.toISOString().slice(0,10)))streak++;else break;}if(streak>=7)s=Math.min(100,s+10);return clamp(s,0,100);})();
+
+  return (
+    <div style={{background:C.bg,minHeight:"100vh",fontFamily:ff,color:C.t1,paddingBottom:76,transition:"background .3s"}}>
+      {/* HEADER */}
+      <header style={{background:C.white,borderBottom:`1px solid ${C.b1}`,padding:"12px 14px",position:"sticky",top:0,zIndex:50}}>
+        {showSearch?(
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{flex:1,position:"relative"}}>
+              <span style={{position:"absolute",left:10,top:"50%",transform:"translateY(-50%)",color:C.t3}}>{I.search}</span>
+              <input value={search} onChange={e=>setSearch(e.target.value)} autoFocus placeholder="Rechercher…" style={{...iS,paddingLeft:36}}/>
+            </div>
+            <button onClick={()=>{setShowSearch(false);setSearch("");}} style={{...btnB,background:"none",color:C.t3,padding:8,borderRadius:8,fontSize:14}}>Annuler</button>
+          </div>
+        ):(
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{width:36,height:36,borderRadius:10,background:`linear-gradient(135deg,${C.pr},${C.prm})`,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:15,fontWeight:800}}>OT</div>
+              <div><h1 style={{margin:0,fontSize:17,fontWeight:800,letterSpacing:-.4,color:C.t1}}>Mes Objectifs</h1><p style={{margin:0,fontSize:12,color:C.t3,fontWeight:500}}>{fmtD(now())}</p></div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:4}}>
+              <button onClick={()=>setShowSearch(true)} style={{...btnB,background:"none",color:C.t3,padding:8,borderRadius:8}}>{I.search}</button>
+              <button onClick={()=>setIsDark(!isDark)} style={{...btnB,background:"none",color:C.t3,padding:8,borderRadius:8}}>{isDark?I.sun:I.moon}</button>
+              <button onClick={()=>setModal({type:tab==="goals"?"goal":"task"})} style={{...btnB,background:C.pr,color:"#fff",borderRadius:8,padding:"8px 14px",fontSize:13}}>{I.plus} Ajouter</button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main style={{padding:"10px 10px 0"}}>
+        {tab==="dash"&&<DashTab {...{data,C,cfg,catMap,gP,togTask,totalG,doneG,totalT,doneT,overdueT,todayTasks,prodScore,setTab,setModal}}/>}
+        {tab==="focus"&&<FocusTab {...{data,C,iS,cfg,todayTasks,togTask,logPomo,setNote,catMap}}/>}
+        {tab==="goals"&&<GoalsTab {...{data,C,cfg,catMap,gP,filteredGoals,setModal,setConfirmDel,archGoal,restoreGoal}}/>}
+        {tab==="tasks"&&<TasksTab {...{data,C,cfg,catMap,filteredTasks,togTask,togSub,setModal,setConfirmDel}}/>}
+        {tab==="track"&&<TrackTab {...{data,C,iS,cfg,gP,catMap,trackP,setTrackP,setModal,togHabit,delHabit:id=>setConfirmDel({type:"habit",id,title:"cette habitude"})}}/>}
+        {tab==="config"&&<ConfigTab {...{C,iS,cfg,updateConfig,data,save}}/>}
+      </main>
+
+      {/* BOTTOM NAV */}
+      <nav style={{position:"fixed",bottom:0,left:0,right:0,background:C.white,borderTop:`1px solid ${C.b1}`,display:"flex",padding:"4px 0 env(safe-area-inset-bottom,6px)",boxShadow:"0 -2px 8px rgba(0,0,0,.04)",zIndex:100}}>
+        {TABS.map(t=><button key={t.id} onClick={()=>setTab(t.id)} style={{...btnB,flex:1,flexDirection:"column",gap:2,padding:"5px 0",background:"none",color:tab===t.id?C.pr:C.t3,fontSize:10,fontWeight:tab===t.id?700:500}}><span style={{opacity:tab===t.id?1:.45}}>{t.icon}</span>{t.label}</button>)}
+      </nav>
+
+      {/* MODALS */}
+      {modal&&modal.type==="goal"&&<GoalForm open onClose={()=>setModal(null)} onSave={handleSave} initial={modal.item} C={C} iS={iS} cfg={cfg}/>}
+      {modal&&modal.type==="task"&&<TaskForm open onClose={()=>setModal(null)} onSave={handleSave} goals={data.goals} initial={modal.item} prefillGoal={modal.prefillGoal||""} C={C} iS={iS} cfg={cfg}/>}
+      {modal&&modal.type==="habit"&&<HabitForm open onClose={()=>setModal(null)} onSave={handleSave} C={C} iS={iS}/>}
+      {confirmDel&&<Overlay open onClose={()=>setConfirmDel(null)} title="Confirmer" C={C}>
+        <p style={{fontSize:14,color:C.t2,margin:"0 0 6px",lineHeight:1.5}}>Supprimer <strong>« {confirmDel.title} »</strong>{confirmDel.type==="goal"?" et ses tâches":""}?</p>
+        <p style={{fontSize:13,color:C.t3,margin:"0 0 20px"}}>Action irréversible.</p>
+        <div style={{display:"flex",gap:10}}>
+          <button onClick={()=>setConfirmDel(null)} style={{...btnB,flex:1,background:C.b1,color:C.t1,borderRadius:8,padding:"10px 16px",fontSize:14}}>Annuler</button>
+          <button onClick={()=>{if(confirmDel.type==="goal")delGoal(confirmDel.id);else if(confirmDel.type==="habit")save({...data,habits:data.habits.filter(x=>x.id!==confirmDel.id)});else delTask(confirmDel.id);setConfirmDel(null);}} style={{...btnB,flex:1,background:C.er,color:"#fff",borderRadius:8,padding:"10px 16px",fontSize:14}}>Supprimer</button>
+        </div>
+      </Overlay>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   DASHBOARD
+   ══════════════════════════════════════ */
+function DashTab({data,C,cfg,catMap,gP,togTask,totalG,doneG,totalT,doneT,overdueT,todayTasks,prodScore,setTab,setModal}) {
+  const active=data.goals.filter(g=>gP(g.id).pct<100).sort((a,b)=>(a.deadline||"9").localeCompare(b.deadline||"9")).slice(0,3);
+  const urgent=data.tasks.filter(t=>!t.done&&t.deadline).sort((a,b)=>a.deadline.localeCompare(b.deadline)).slice(0,5);
+  if(totalG===0&&totalT===0)return <Empty C={C} icon="🎯" title="Bienvenue" desc="Crée ton premier objectif et ajoute des tâches." action="Commencer" onAction={()=>setModal({type:"goal"})}/>;
+  return (
+    <div>
+      <Card C={C} style={{marginBottom:10,padding:"20px 16px",display:"flex",alignItems:"center",gap:16}}>
+        <Ring value={prodScore} size={72} sw={6} C={C}/>
+        <div style={{flex:1}}>
+          <div style={{fontSize:11,fontWeight:700,color:C.t3,textTransform:"uppercase",letterSpacing:.8,marginBottom:4}}>Score productivité</div>
+          <div style={{fontSize:26,fontWeight:800,color:C.t1,lineHeight:1,letterSpacing:-.5}}>{doneT}<span style={{fontSize:15,color:C.t3,fontWeight:500}}>/{totalT}</span></div>
+          <div style={{fontSize:13,color:C.t3,marginTop:3}}>{doneG}/{totalG} objectifs atteints</div>
+        </div>
+      </Card>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:14}}>
+        {[{l:"À faire",v:totalT-doneT,c:C.pr},{l:"Aujourd'hui",v:todayTasks.length,c:C.wa},{l:"En retard",v:overdueT,c:C.er}].map((k,i)=><Card key={i} C={C} style={{padding:"12px 10px",textAlign:"center"}}><div style={{fontSize:22,fontWeight:800,color:k.c,lineHeight:1}}>{k.v}</div><div style={{fontSize:10,fontWeight:700,color:C.t3,marginTop:4,textTransform:"uppercase",letterSpacing:.3}}>{k.l}</div></Card>)}
+      </div>
+      {urgent.length>0&&<Sec title="Prochaines échéances" action="Tout →" onAction={()=>setTab("tasks")} C={C}>{urgent.map(t=><TRow key={t.id} t={t} goal={data.goals.find(g=>g.id===t.goalId)} onTog={()=>togTask(t.id)} C={C} cfg={cfg}/>)}</Sec>}
+      {active.length>0&&<Sec title="Objectifs en cours" action="Tout →" onAction={()=>setTab("goals")} C={C}>{active.map(g=>{const p=gP(g.id);const cat=catMap[g.category];return <Card key={g.id} C={C} style={{marginBottom:8,padding:14}}><div style={{display:"flex",alignItems:"center",gap:12,marginBottom:8}}>{cat&&<span style={{fontSize:18}}>{cat.icon}</span>}<div style={{flex:1}}><div style={{fontSize:14,fontWeight:700,color:C.t1}}>{g.title}</div><div style={{fontSize:12,color:C.t3}}>{p.done}/{p.total} tâches</div></div><Ring value={p.pct} size={40} sw={4} C={C}/></div><ProgBar value={p.pct} h={5} C={C}/></Card>;})}</Sec>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   FOCUS
+   ══════════════════════════════════════ */
+function FocusTab({data,C,iS,cfg,todayTasks,togTask,logPomo,setNote,catMap}) {
+  const pCfg=cfg.pomodoro;
+  const [mins,setMins]=useState(pCfg.work);
+  const [secs,setSecs]=useState(0);
+  const [running,setRunning]=useState(false);
+  const [mode,setMode]=useState("work");
+  const timerRef=useRef(null);
+  const modeRef=useRef(mode);
+  const cfgRef=useRef(pCfg);
+  modeRef.current=mode;
+  cfgRef.current=pCfg;
+  const [noteDate,setNoteDate]=useState(now());
+  const [showHist,setShowHist]=useState(false);
+  const noteVal=data.notes[noteDate]||"";
+  const isToday=noteDate===now();
+  const shiftDate=(days)=>{const d=new Date(noteDate+"T12:00:00");d.setDate(d.getDate()+days);const nd=d.toISOString().slice(0,10);if(nd<=now())setNoteDate(nd);};
+  const noteDates=Object.keys(data.notes).filter(k=>data.notes[k]&&data.notes[k].trim()).sort((a,b)=>b.localeCompare(a));
+  const pomosSelected=data.pomodoroLog[noteDate]||0;
+  const tasksOnDate=data.tasks.filter(t=>t.completedAt===noteDate);
+
+  useEffect(()=>{
+    if(!running){if(timerRef.current)clearInterval(timerRef.current);return;}
+    timerRef.current=setInterval(()=>{
+      setSecs(ps=>{
+        if(ps>0) return ps-1;
+        // ps===0, decrement minutes
+        setMins(pm=>{
+          if(pm>0) return pm-1;
+          // pm===0, ps===0: timer done
+          clearInterval(timerRef.current);
+          setRunning(false);
+          const m=modeRef.current;const c=cfgRef.current;
+          if(m==="work"){logPomo();setMode("break");setTimeout(()=>setMins(c.shortBreak),0);}
+          else{setMode("work");setTimeout(()=>setMins(c.work),0);}
+          return 0;
+        });
+        return 59;
+      });
+    },1000);
+    return()=>clearInterval(timerRef.current);
+  },[running]);
+  const resetTimer=()=>{setRunning(false);setMins(mode==="work"?pCfg.work:pCfg.shortBreak);setSecs(0);};
+  const pomosToday=data.pomodoroLog[now()]||0;
+  const totalProg=pct(todayTasks.filter(t=>t.done).length,todayTasks.length);
+
+  return (
+    <div>
+      <Card C={C} style={{marginBottom:12,textAlign:"center",padding:"24px 16px"}}>
+        <div style={{fontSize:11,fontWeight:700,color:mode==="work"?C.pr:C.ok,textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>{mode==="work"?"Concentration":"Pause"}</div>
+        <div style={{fontSize:56,fontWeight:800,color:C.t1,letterSpacing:-2,lineHeight:1,fontVariantNumeric:"tabular-nums"}}>{pad2(mins)}:{pad2(secs)}</div>
+        <div style={{display:"flex",justifyContent:"center",gap:12,marginTop:16}}>
+          <button onClick={()=>setRunning(!running)} style={{...btnB,width:48,height:48,borderRadius:24,background:running?C.wa:C.pr,color:"#fff",padding:0}}>{running?I.pause:I.play}</button>
+          <button onClick={resetTimer} style={{...btnB,width:48,height:48,borderRadius:24,background:C.b1,color:C.t2,padding:0}}>{I.reset}</button>
+        </div>
+        <div style={{fontSize:13,color:C.t3,marginTop:12}}>{pomosToday} pomodoro{pomosToday>1?"s":""} · {pCfg.work}min/{pCfg.shortBreak}min</div>
+      </Card>
+      <Card C={C} style={{marginBottom:12,padding:14}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><span style={{fontSize:14,fontWeight:700,color:C.t1}}>Aujourd'hui</span><span style={{fontSize:13,fontWeight:700,color:totalProg>=100?C.ok:C.pr}}>{totalProg}%</span></div>
+        <ProgBar value={totalProg} h={8} C={C}/>
+      </Card>
+      {todayTasks.length>0?todayTasks.map(t=><TRow key={t.id} t={t} goal={data.goals.find(g=>g.id===t.goalId)} onTog={()=>togTask(t.id)} C={C} cfg={cfg}/>):<Card C={C} style={{textAlign:"center",padding:20,marginBottom:12}}><div style={{fontSize:14,color:C.t3}}>Aucune tâche aujourd'hui</div></Card>}
+      {/* Journal */}
+      <Card C={C} style={{marginTop:8}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+          <div style={{display:"flex",alignItems:"center",gap:4}}><span style={{fontSize:16}}>📝</span><span style={{fontSize:14,fontWeight:700,color:C.t1}}>Journal</span></div>
+          <div style={{display:"flex",alignItems:"center",gap:2}}>
+            <button onClick={()=>shiftDate(-1)} style={{...btnB,background:"none",color:C.t2,padding:"4px 8px",borderRadius:6,fontSize:16}}>‹</button>
+            <button onClick={()=>setNoteDate(now())} style={{...btnB,background:isToday?C.prl:C.bg,color:isToday?C.pr:C.t1,borderRadius:8,padding:"5px 12px",fontSize:13,fontWeight:600,border:`1px solid ${isToday?C.pr+"40":C.b1}`}}>{isToday?"Aujourd'hui":fmtD(noteDate)}</button>
+            <button onClick={()=>shiftDate(1)} disabled={isToday} style={{...btnB,background:"none",color:isToday?C.t3+"60":C.t2,padding:"4px 8px",borderRadius:6,fontSize:16,cursor:isToday?"default":"pointer"}}>›</button>
+          </div>
+        </div>
+        {!isToday&&<div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10}}>
+          {pomosSelected>0&&<Chip C={C} color={C.pr} bg={C.prl} style={{fontSize:11}}>🍅 {pomosSelected}</Chip>}
+          {tasksOnDate.length>0&&<Chip C={C} color={C.ok} bg={C.okl} style={{fontSize:11}}>✓ {tasksOnDate.length} tâche{tasksOnDate.length>1?"s":""}</Chip>}
+        </div>}
+        <textarea value={noteVal} onChange={e=>setNote(noteDate,e.target.value)} placeholder={isToday?"Réflexions du jour…":"Note…"} style={{...iS,minHeight:88,resize:"vertical",background:C.bg}}/>
+        {noteVal.trim()&&<div style={{fontSize:11,color:C.t3,marginTop:4,textAlign:"right"}}>{noteVal.trim().split(/\s+/).length} mots</div>}
+        {noteDates.length>0&&<div style={{marginTop:12,paddingTop:12,borderTop:`1px solid ${C.b1}`}}>
+          <button onClick={()=>setShowHist(!showHist)} style={{...btnB,background:"none",color:C.pr,padding:0,fontSize:13,width:"100%",justifyContent:"space-between"}}>
+            <span>📖 Historique ({noteDates.length})</span><span style={{fontSize:14}}>{showHist?"▾":"▸"}</span>
+          </button>
+          {showHist&&<div style={{marginTop:10,maxHeight:250,overflowY:"auto"}}>{noteDates.map(date=>{const txt=data.notes[date];return <button key={date} onClick={()=>{setNoteDate(date);setShowHist(false);}} style={{...btnB,width:"100%",textAlign:"left",padding:"8px 10px",marginBottom:4,borderRadius:8,background:date===noteDate?C.prl:C.bg,border:`1px solid ${date===noteDate?C.pr+"40":C.b1}`,flexDirection:"column",alignItems:"stretch",gap:2}}><span style={{fontSize:13,fontWeight:700,color:date===noteDate?C.pr:C.t1}}>{date===now()?"Aujourd'hui":fmtD(date)}</span><span style={{fontSize:12,color:C.t3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{txt.length>60?txt.slice(0,60)+"…":txt}</span></button>;})}</div>}
+        </div>}
+      </Card>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   GOALS
+   ══════════════════════════════════════ */
+function GoalsTab({data,C,cfg,catMap,gP,filteredGoals,setModal,setConfirmDel,archGoal,restoreGoal}) {
+  const [filter,setFilter]=useState("active");
+  const [showArch,setShowArch]=useState(false);
+  const goals=filteredGoals.filter(g=>{const p=gP(g.id).pct;if(filter==="active")return p<100;if(filter==="done")return p===100;return true;}).sort((a,b)=>(a.deadline||"9").localeCompare(b.deadline||"9"));
+  return (
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+        <div style={{display:"flex",gap:6}}>{[["active","En cours"],["done","Terminés"],["all","Tous"]].map(([k,l])=><button key={k} onClick={()=>setFilter(k)} style={{...btnB,padding:"7px 14px",fontSize:13,borderRadius:20,background:filter===k?C.pr:C.white,color:filter===k?"#fff":C.t2,border:`1px solid ${filter===k?C.pr:C.b1}`}}>{l}</button>)}</div>
+        {data.archived.length>0&&<button onClick={()=>setShowArch(!showArch)} style={{...btnB,background:"none",color:C.t3,padding:6,borderRadius:8}}>{I.archive}</button>}
+      </div>
+      {goals.map(g=>{const p=gP(g.id);const cat=catMap[g.category];const tasks=data.tasks.filter(t=>t.goalId===g.id);const assignee=cfg.team.find(m=>m.id===g.assignee);const goalTags=(g.tags||[]).map(tid=>cfg.tags.find(tg=>tg.id===tid)).filter(Boolean);
+        return <Card key={g.id} C={C} style={{marginBottom:10}}>
+          <div style={{display:"flex",alignItems:"flex-start",gap:14,marginBottom:10}}>
+            <div style={{flex:1}}>
+              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>{cat&&<span style={{fontSize:16}}>{cat.icon}</span>}<h4 style={{margin:0,fontSize:16,fontWeight:700,color:C.t1}}>{g.title}</h4></div>
+              {g.description&&<p style={{margin:"0 0 6px",fontSize:13,color:C.t2,lineHeight:1.5}}>{g.description}</p>}
+              <div style={{display:"flex",gap:5,flexWrap:"wrap"}}>
+                {cat&&<Chip C={C} color={cat.color} bg={cat.color+"18"}>{cat.label}</Chip>}
+                {assignee&&<Chip C={C} style={{fontSize:11}}>👤 {assignee.name}</Chip>}
+                {goalTags.map(tg=><Chip key={tg.id} C={C} color={tg.color} bg={tg.color+"18"} style={{fontSize:11}}>{tg.label}</Chip>)}
+                <DLBadge deadline={g.deadline} done={p.pct===100} C={C}/>
+              </div>
+            </div>
+            <Ring value={p.pct} size={52} sw={5} C={C}/>
+          </div>
+          <ProgBar value={p.pct} h={6} C={C} style={{marginBottom:10}}/>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <span style={{fontSize:13,color:C.t3}}>{p.done}/{p.total} tâches</span>
+            <div style={{display:"flex",gap:4}}>
+              <button onClick={()=>setModal({type:"task",prefillGoal:g.id})} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"6px 10px",fontSize:12}}>+ Tâche</button>
+              <button onClick={()=>setModal({type:"goal",item:g})} style={{...btnB,background:"none",color:C.t3,padding:6,borderRadius:6}}>{I.edit}</button>
+              <button onClick={()=>archGoal(g.id)} style={{...btnB,background:"none",color:C.t3,padding:6,borderRadius:6}}>{I.archive}</button>
+              <button onClick={()=>setConfirmDel({type:"goal",id:g.id,title:g.title})} style={{...btnB,background:"none",color:C.er,padding:6,borderRadius:6}}>{I.trash}</button>
+            </div>
+          </div>
+          {tasks.length>0&&<div style={{marginTop:10,paddingTop:10,borderTop:`1px solid ${C.b1}`}}>{tasks.slice(0,4).map(t=><div key={t.id} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 0"}}><div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${t.done?C.ok:C.b2}`,background:t.done?C.okl:"transparent",display:"flex",alignItems:"center",justifyContent:"center",color:C.ok,fontSize:10,fontWeight:700,flexShrink:0}}>{t.done?"✓":""}</div><span style={{fontSize:13,fontWeight:500,color:t.done?C.t3:C.t1,textDecoration:t.done?"line-through":"none",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",flex:1}}>{t.title}</span></div>)}{tasks.length>4&&<div style={{fontSize:12,color:C.t3,paddingLeft:24}}>+{tasks.length-4} autres</div>}</div>}
+        </Card>;
+      })}
+      {goals.length===0&&<div style={{textAlign:"center",padding:32,color:C.t3,fontSize:14}}>Aucun objectif</div>}
+      {showArch&&data.archived.length>0&&<div style={{marginTop:16}}><h3 style={{fontSize:14,fontWeight:700,color:C.t3,marginBottom:8}}>📦 Archivés</h3>{data.archived.map(g=><Card key={g.id} C={C} style={{marginBottom:6,padding:12,display:"flex",alignItems:"center",justifyContent:"space-between",opacity:.7}}><span style={{fontSize:13,fontWeight:600,color:C.t2}}>{g.title}</span><button onClick={()=>restoreGoal(g.id)} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"5px 12px",fontSize:12}}>Restaurer</button></Card>)}</div>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   TASKS
+   ══════════════════════════════════════ */
+function TasksTab({data,C,cfg,filteredTasks,togTask,togSub,setModal,setConfirmDel}) {
+  const [filter,setFilter]=useState("todo");
+  const [gf,setGf]=useState("all");
+  const tasks=filteredTasks.filter(t=>{if(filter==="todo"&&t.done)return false;if(filter==="done"&&!t.done)return false;if(gf!=="all"&&t.goalId!==gf)return false;return true;}).sort((a,b)=>{if(a.done!==b.done)return a.done?1:-1;const po={};cfg.priorities.forEach((p,i)=>po[p.id]=i);const pa=po[a.priority]??99,pb=po[b.priority]??99;if(pa!==pb)return pa-pb;return(a.deadline||"9").localeCompare(b.deadline||"9");});
+  return (
+    <div>
+      <div style={{display:"flex",gap:6,marginBottom:10}}>{[["todo","À faire"],["done","Complétées"],["all","Toutes"]].map(([k,l])=><button key={k} onClick={()=>setFilter(k)} style={{...btnB,padding:"7px 14px",fontSize:13,borderRadius:20,background:filter===k?C.pr:C.white,color:filter===k?"#fff":C.t2,border:`1px solid ${filter===k?C.pr:C.b1}`}}>{l}</button>)}</div>
+      {data.goals.length>0&&<div style={{display:"flex",gap:6,marginBottom:12,overflowX:"auto",paddingBottom:4,WebkitOverflowScrolling:"touch"}}>
+        <Chip C={C} onClick={()=>setGf("all")} style={{cursor:"pointer",border:gf==="all"?`1.5px solid ${C.pr}`:`1px solid ${C.b1}`,background:gf==="all"?C.prl:C.white}} color={gf==="all"?C.pr:C.t3}>Tous</Chip>
+        {data.goals.map(g=><Chip key={g.id} C={C} onClick={()=>setGf(g.id)} style={{cursor:"pointer",border:gf===g.id?`1.5px solid ${C.pr}`:`1px solid ${C.b1}`,background:gf===g.id?C.prl:C.white}} color={gf===g.id?C.pr:C.t3}>{g.title}</Chip>)}
+      </div>}
+      {tasks.map(t=><div key={t.id}><TRow t={t} goal={data.goals.find(g=>g.id===t.goalId)} onTog={()=>togTask(t.id)} onEdit={()=>setModal({type:"task",item:t})} onDel={()=>setConfirmDel({type:"task",id:t.id,title:t.title})} showAct C={C} cfg={cfg}/>
+        {t.subtasks&&t.subtasks.length>0&&!t.done&&<div style={{marginLeft:36,marginBottom:8,marginTop:-2}}>{t.subtasks.map((s,i)=><div key={i} onClick={()=>togSub(t.id,i)} style={{display:"flex",alignItems:"center",gap:8,padding:"4px 8px",cursor:"pointer",borderRadius:6}}><div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${s.done?C.ok:C.b2}`,background:s.done?C.okl:"transparent",display:"flex",alignItems:"center",justifyContent:"center",color:C.ok,fontSize:9,fontWeight:700,flexShrink:0}}>{s.done?"✓":""}</div><span style={{fontSize:13,color:s.done?C.t3:C.t2,textDecoration:s.done?"line-through":"none"}}>{s.title}</span></div>)}</div>}
+      </div>)}
+      {tasks.length===0&&<div style={{textAlign:"center",padding:32,color:C.t3,fontSize:14}}>{filter==="todo"?"Tout est fait 🎉":"Aucune tâche"}</div>}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════
+   TRACKING
+   ══════════════════════════════════════ */
+function TrackTab({data,C,iS,cfg,gP,catMap,trackP,setTrackP,setModal,togHabit,delHabit}) {
+  const cd=(()=>{if(trackP==="daily")return Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));const k=d.toISOString().slice(0,10);return{label:d.toLocaleDateString("fr-FR",{weekday:"short"}),done:data.tasks.filter(t=>t.completedAt===k).length,due:data.tasks.filter(t=>t.deadline===k).length};});if(trackP==="weekly")return Array.from({length:4},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(3-i)*7);const ws=wkStart(d.toISOString().slice(0,10));const we=new Date(ws+"T12:00:00");we.setDate(we.getDate()+6);const weS=we.toISOString().slice(0,10);return{label:`S${i+1}`,done:data.tasks.filter(t=>t.completedAt&&t.completedAt>=ws&&t.completedAt<=weS).length,due:data.tasks.filter(t=>t.deadline&&t.deadline>=ws&&t.deadline<=weS).length};});return Array.from({length:6},(_,i)=>{const d=new Date();d.setMonth(d.getMonth()-(5-i));const mk=d.toISOString().slice(0,7);return{label:d.toLocaleDateString("fr-FR",{month:"short"}),done:data.tasks.filter(t=>t.completedAt&&moKey(t.completedAt)===mk).length,due:data.tasks.filter(t=>t.deadline&&moKey(t.deadline)===mk).length};});})();
+  const mx=Math.max(...cd.map(d=>Math.max(d.done,d.due)),1);
+  const heatDays=Array.from({length:90},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(89-i));const k=d.toISOString().slice(0,10);return{date:k,n:data.tasks.filter(t=>t.completedAt===k).length};});
+  let streak=0;for(let i=0;i<60;i++){const d=new Date();d.setDate(d.getDate()-i);if(data.tasks.some(t=>t.completedAt===d.toISOString().slice(0,10)))streak++;else break;}
+  const goalList=data.goals.map(g=>({...g,prog:gP(g.id),dl:dLeft(g.deadline)})).sort((a,b)=>(a.deadline||"9").localeCompare(b.deadline||"9"));
+
+  return (
+    <div>
+      <Card C={C} style={{marginBottom:10,padding:4,display:"flex",gap:4}}>{[["daily","Jour"],["weekly","Semaine"],["monthly","Mois"]].map(([k,l])=><button key={k} onClick={()=>setTrackP(k)} style={{...btnB,flex:1,padding:"9px 8px",fontSize:13,borderRadius:8,background:trackP===k?C.pr:"transparent",color:trackP===k?"#fff":C.t3}}>{l}</button>)}</Card>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:10}}>
+        <Card C={C} style={{padding:14}}><div style={{fontSize:10,fontWeight:700,color:C.t3,textTransform:"uppercase",letterSpacing:.5,marginBottom:4}}>Série</div><div style={{fontSize:24,fontWeight:800,color:streak>=3?C.wa:C.t1}}>{streak} <span style={{fontSize:12,fontWeight:500,color:C.t3}}>jour{streak!==1?"s":""}</span></div></Card>
+        <Card C={C} style={{padding:14}}><div style={{fontSize:10,fontWeight:700,color:C.t3,textTransform:"uppercase",letterSpacing:.5,marginBottom:4}}>Pomodoros</div><div style={{fontSize:24,fontWeight:800,color:C.pr}}>{data.pomodoroLog[now()]||0}</div></Card>
+      </div>
+      {/* Chart */}
+      <Card C={C} style={{marginBottom:10}}><div style={{fontSize:14,fontWeight:700,color:C.t1,marginBottom:12}}>Activité</div><div style={{display:"flex",gap:6,alignItems:"flex-end",height:110}}>{cd.map((d,i)=><div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center"}}><div style={{display:"flex",gap:2,alignItems:"flex-end",width:"100%",height:90}}><div style={{flex:1,borderRadius:"4px 4px 0 0",background:C.ok,height:`${(d.done/mx)*100}%`,minHeight:d.done>0?4:0,transition:"height .4s"}}/><div style={{flex:1,borderRadius:"4px 4px 0 0",background:C.prl,height:`${(d.due/mx)*100}%`,minHeight:d.due>0?4:0,transition:"height .4s"}}/></div><div style={{fontSize:11,color:C.t2,fontWeight:600,marginTop:4}}>{d.label}</div></div>)}</div><div style={{display:"flex",gap:16,justifyContent:"center",marginTop:10}}><div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.t3}}><div style={{width:10,height:10,borderRadius:3,background:C.ok}}/>Faites</div><div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.t3}}><div style={{width:10,height:10,borderRadius:3,background:C.prl}}/>Planifiées</div></div></Card>
+      {/* Heatmap */}
+      <Card C={C} style={{marginBottom:10}}><div style={{fontSize:14,fontWeight:700,color:C.t1,marginBottom:10}}>90 jours</div><div style={{display:"flex",flexWrap:"wrap",gap:3}}>{heatDays.map((d,i)=>{const op=d.n===0?0:d.n===1?.3:d.n===2?.6:1;return <div key={i} style={{width:10,height:10,borderRadius:2,background:d.n===0?C.b1:`rgba(${C===light?"79,70,229":"129,140,248"},${op})`}}/>;})}</div></Card>
+      {/* Goals */}
+      {goalList.length>0&&<Card C={C} style={{marginBottom:10}}><div style={{fontSize:14,fontWeight:700,color:C.t1,marginBottom:12}}>Objectifs</div>{goalList.map((g,i)=><div key={g.id} style={{marginBottom:i<goalList.length-1?14:0}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:5}}><span style={{fontSize:14,fontWeight:600,color:C.t1}}>{catMap[g.category]?catMap[g.category].icon+" ":""}{g.title}</span><span style={{fontSize:13,fontWeight:700,color:g.prog.pct===100?C.ok:g.dl<0?C.er:C.pr}}>{g.prog.pct}%</span></div><ProgBar value={g.prog.pct} h={8} color={g.dl<0&&g.prog.pct<100?C.er:C.pr} C={C}/><div style={{display:"flex",justifyContent:"space-between",marginTop:4}}><span style={{fontSize:12,color:C.t3}}>{g.prog.done}/{g.prog.total}</span>{g.deadline&&<span style={{fontSize:12,color:g.dl<0?C.er:C.t3}}>{g.dl<0?Math.abs(g.dl)+"j retard":g.dl+"j"}</span>}</div></div>)}</Card>}
+      {/* Habits */}
+      <Card C={C} style={{marginBottom:10}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><div style={{fontSize:14,fontWeight:700,color:C.t1}}>Habitudes</div><button onClick={()=>setModal({type:"habit"})} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"5px 12px",fontSize:12}}>+ Habitude</button></div>
+        {data.habits.length===0?<div style={{textAlign:"center",padding:16,color:C.t3,fontSize:13}}>Ajoute des habitudes quotidiennes</div>:data.habits.map(h=>{const last7=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));return d.toISOString().slice(0,10);});const hS=(()=>{let s=0;for(let i=0;i<60;i++){const d=new Date();d.setDate(d.getDate()-i);if(h.log[d.toISOString().slice(0,10)])s++;else break;}return s;})();return <div key={h.id} style={{padding:"10px 0",borderBottom:`1px solid ${C.b1}`}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:6}}><div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:16}}>{h.icon||"⭐"}</span><span style={{fontSize:14,fontWeight:600,color:C.t1}}>{h.title}</span></div><div style={{display:"flex",alignItems:"center",gap:6}}>{hS>0&&<Chip C={C} color={C.wa} bg={C.wal} style={{fontSize:11}}>🔥{hS}j</Chip>}<button onClick={()=>delHabit(h.id)} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:6}}>{I.trash}</button></div></div><div style={{display:"flex",gap:6}}>{last7.map(d=><button key={d} onClick={()=>togHabit(h.id,d)} style={{...btnB,width:36,height:36,borderRadius:8,padding:0,fontSize:10,fontWeight:600,flexDirection:"column",gap:1,background:h.log[d]?C.ok+"20":C.bg,border:`1.5px solid ${h.log[d]?C.ok:C.b1}`,color:h.log[d]?C.ok:C.t3}}><span>{new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"narrow"})}</span>{h.log[d]&&<span style={{fontSize:12}}>✓</span>}</button>)}</div></div>;})}
+      </Card>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════
+   ⚙️  CONFIGURATION TAB
+   ══════════════════════════════════════════════════ */
+function ConfigTab({C,iS,cfg,updateConfig,data,save}) {
+  const [section,setSection]=useState("categories");
+
+  const sections = [
+    {id:"categories",label:"Catégories d'objectifs",icon:"🏷️",desc:`${cfg.categories.length} catégories`},
+    {id:"taskTypes",label:"Types de tâches",icon:"⚡",desc:`${cfg.taskTypes.length} types`},
+    {id:"team",label:"Équipe",icon:"👥",desc:`${cfg.team.length} membre${cfg.team.length!==1?"s":""}`},
+    {id:"tags",label:"Étiquettes",icon:"🔖",desc:`${cfg.tags.length} étiquettes`},
+    {id:"priorities",label:"Priorités",icon:"🎯",desc:`${cfg.priorities.length} niveaux`},
+    {id:"pomodoro",label:"Pomodoro",icon:"🍅",desc:`${cfg.pomodoro.work}min / ${cfg.pomodoro.shortBreak}min`},
+    {id:"data",label:"Données",icon:"💾",desc:"Export, import, réinitialiser"},
+  ];
+
+  return (
+    <div>
+      <div style={{fontSize:18,fontWeight:800,color:C.t1,marginBottom:4,letterSpacing:-.3}}>Configuration</div>
+      <p style={{fontSize:13,color:C.t3,marginBottom:14}}>Personnalise l'application selon tes besoins</p>
+
+      {/* Section selector */}
+      <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:16}}>
+        {sections.map(s=>(
+          <Card key={s.id} C={C} onClick={()=>setSection(s.id)} style={{padding:"12px 14px",cursor:"pointer",display:"flex",alignItems:"center",gap:12,border:section===s.id?`1.5px solid ${C.pr}`:`1px solid ${C.b1}`}}>
+            <span style={{fontSize:20}}>{s.icon}</span>
+            <div style={{flex:1}}>
+              <div style={{fontSize:14,fontWeight:600,color:section===s.id?C.pr:C.t1}}>{s.label}</div>
+              <div style={{fontSize:12,color:C.t3}}>{s.desc}</div>
+            </div>
+            <span style={{color:C.t3,fontSize:14}}>›</span>
+          </Card>
+        ))}
+      </div>
+
+      {/* Active section content */}
+      {section==="categories"&&<ConfigList C={C} iS={iS} title="Catégories d'objectifs" items={cfg.categories} onSave={items=>updateConfig({categories:items})} fields={["label","icon","color"]} emojis={EMOJI_PICKS} colors={COLOR_PICKS}/>}
+      {section==="taskTypes"&&<ConfigList C={C} iS={iS} title="Types de tâches" items={cfg.taskTypes} onSave={items=>updateConfig({taskTypes:items})} fields={["label","icon","color"]} emojis={EMOJI_PICKS} colors={COLOR_PICKS}/>}
+      {section==="tags"&&<ConfigList C={C} iS={iS} title="Étiquettes" items={cfg.tags} onSave={items=>updateConfig({tags:items})} fields={["label","color"]} colors={COLOR_PICKS}/>}
+      {section==="priorities"&&<ConfigList C={C} iS={iS} title="Niveaux de priorité" items={cfg.priorities} onSave={items=>updateConfig({priorities:items})} fields={["label","dot","color"]} emojis={["🔴","🟠","🟡","🟢","⚪","🔵","🟣","⚫"]} colors={COLOR_PICKS}/>}
+      {section==="team"&&<TeamConfig C={C} iS={iS} cfg={cfg} updateConfig={updateConfig}/>}
+      {section==="pomodoro"&&<PomodoroConfig C={C} iS={iS} cfg={cfg} updateConfig={updateConfig}/>}
+      {section==="data"&&<DataConfig C={C} iS={iS} data={data} save={save}/>}
+    </div>
+  );
+}
+
+/* ── Generic Config List (categories, task types, tags, priorities) ── */
+function ConfigList({C,iS,title,items,onSave,fields,emojis,colors}) {
+  const [list,setList]=useState([...items]);
+  const [editing,setEditing]=useState(null); // index or "new"
+  const [draft,setDraft]=useState({});
+  const dirty=JSON.stringify(list)!==JSON.stringify(items);
+
+  const startEdit=(idx)=>{setEditing(idx);setDraft({...list[idx]});};
+  const startNew=()=>{setEditing("new");setDraft({id:uid(),label:"",icon:emojis?emojis[0]:"",color:colors?colors[0]:"#4F46E5",dot:""});};
+  const saveDraft=()=>{
+    if(!(draft.label||"").trim())return;
+    if(editing==="new")setList([...list,{...draft,label:(draft.label||"").trim()}]);
+    else setList(list.map((x,i)=>i===editing?{...draft,label:(draft.label||"").trim()}:x));
+    setEditing(null);
+  };
+  const remove=(idx)=>{setList(list.filter((_,i)=>i!==idx));};
+  const move=(idx,dir)=>{const nl=[...list];const tmp=nl[idx];nl[idx]=nl[idx+dir];nl[idx+dir]=tmp;setList(nl);};
+
+  useEffect(()=>{setList([...items]);},[items]);
+
+  return (
+    <Card C={C}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.t1}}>{title}</div>
+        <button onClick={startNew} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"6px 12px",fontSize:12}}>{I.plus} Ajouter</button>
+      </div>
+
+      {list.map((item,i)=>(
+        <div key={item.id||i} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderBottom:i<list.length-1?`1px solid ${C.b1}`:"none"}}>
+          {item.icon&&<span style={{fontSize:18,flexShrink:0}}>{item.icon}</span>}
+          {item.dot&&!item.icon&&<span style={{fontSize:14,flexShrink:0}}>{item.dot}</span>}
+          <div style={{width:12,height:12,borderRadius:3,background:item.color,flexShrink:0}}/>
+          <span style={{flex:1,fontSize:14,fontWeight:500,color:C.t1}}>{item.label}</span>
+          <div style={{display:"flex",gap:2}}>
+            {i>0&&<button onClick={()=>move(i,-1)} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:4,fontSize:12}}>↑</button>}
+            {i<list.length-1&&<button onClick={()=>move(i,1)} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:4,fontSize:12}}>↓</button>}
+            <button onClick={()=>startEdit(i)} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:6}}>{I.edit}</button>
+            <button onClick={()=>remove(i)} style={{...btnB,background:"none",color:C.er,padding:4,borderRadius:6}}>{I.trash}</button>
+          </div>
+        </div>
+      ))}
+
+      {list.length===0&&<div style={{textAlign:"center",padding:20,color:C.t3,fontSize:13}}>Aucun élément</div>}
+
+      {dirty&&<button onClick={()=>onSave(list)} style={{...btnB,width:"100%",padding:10,marginTop:12,background:C.pr,color:"#fff",borderRadius:8,fontSize:14}}>Enregistrer les modifications</button>}
+
+      {/* Edit/New overlay */}
+      {editing!==null&&<Overlay open onClose={()=>setEditing(null)} title={editing==="new"?"Ajouter":"Modifier"} C={C}>
+        <FG label="Nom" C={C}><input value={draft.label} onChange={e=>setDraft({...draft,label:e.target.value})} style={iS} placeholder="Nom…" autoFocus/></FG>
+        {fields.includes("icon")&&emojis&&<FG label="Icône" C={C}><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{emojis.map(ic=><button key={ic} onClick={()=>setDraft({...draft,icon:ic})} style={{...btnB,width:38,height:38,borderRadius:8,padding:0,fontSize:18,background:draft.icon===ic?C.prl:C.bg,border:`2px solid ${draft.icon===ic?C.pr:C.b1}`}}>{ic}</button>)}</div></FG>}
+        {fields.includes("dot")&&emojis&&<FG label="Indicateur" C={C}><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{emojis.map(ic=><button key={ic} onClick={()=>setDraft({...draft,dot:ic})} style={{...btnB,width:38,height:38,borderRadius:8,padding:0,fontSize:18,background:draft.dot===ic?C.prl:C.bg,border:`2px solid ${draft.dot===ic?C.pr:C.b1}`}}>{ic}</button>)}</div></FG>}
+        {fields.includes("color")&&colors&&<FG label="Couleur" C={C}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{colors.map(co=><button key={co} onClick={()=>setDraft({...draft,color:co})} style={{...btnB,width:32,height:32,borderRadius:8,padding:0,background:co,border:draft.color===co?`3px solid ${C.t1}`:"3px solid transparent"}}/>)}</div></FG>}
+        <button onClick={saveDraft} disabled={!(draft.label||"").trim()} style={{...btnB,width:"100%",padding:12,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14,opacity:(draft.label||"").trim()?1:.5}}>{editing==="new"?"Ajouter":"Enregistrer"}</button>
+      </Overlay>}
+    </Card>
+  );
+}
+
+/* ── Team Config ── */
+function TeamConfig({C,iS,cfg,updateConfig}) {
+  const [team,setTeam]=useState([...cfg.team]);
+  const [editing,setEditing]=useState(null);
+  const [draft,setDraft]=useState({});
+  const dirty=JSON.stringify(team)!==JSON.stringify(cfg.team);
+  const ROLES = ["Manager","Membre","Consultant","Externe"];
+  const COLORS = ["#4F46E5","#DC2626","#D97706","#059669","#7C3AED","#EC4899","#0891B2","#6B7280"];
+
+  useEffect(()=>{setTeam([...cfg.team]);},[cfg.team]);
+  const startNew=()=>{setEditing("new");setDraft({id:uid(),name:"",role:"Membre",color:COLORS[team.length%COLORS.length],email:""});};
+  const startEdit=(i)=>{setEditing(i);setDraft({...team[i]});};
+  const saveDraft=()=>{if(!(draft.name||"").trim())return;if(editing==="new")setTeam([...team,draft]);else setTeam(team.map((x,i)=>i===editing?draft:x));setEditing(null);};
+  const remove=(i)=>setTeam(team.filter((_,j)=>j!==i));
+
+  return (
+    <Card C={C}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+        <div style={{fontSize:14,fontWeight:700,color:C.t1}}>Équipe</div>
+        <button onClick={startNew} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"6px 12px",fontSize:12}}>{I.plus} Membre</button>
+      </div>
+      {team.map((m,i)=>(
+        <div key={m.id} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",borderBottom:i<team.length-1?`1px solid ${C.b1}`:"none"}}>
+          <div style={{width:32,height:32,borderRadius:16,background:m.color,display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",fontSize:13,fontWeight:700,flexShrink:0}}>{m.name.charAt(0).toUpperCase()}</div>
+          <div style={{flex:1}}>
+            <div style={{fontSize:14,fontWeight:600,color:C.t1}}>{m.name}</div>
+            <div style={{fontSize:12,color:C.t3}}>{m.role}{m.email?` · ${m.email}`:""}</div>
+          </div>
+          <button onClick={()=>startEdit(i)} style={{...btnB,background:"none",color:C.t3,padding:4,borderRadius:6}}>{I.edit}</button>
+          <button onClick={()=>remove(i)} style={{...btnB,background:"none",color:C.er,padding:4,borderRadius:6}}>{I.trash}</button>
+        </div>
+      ))}
+      {team.length===0&&<div style={{textAlign:"center",padding:20,color:C.t3,fontSize:13}}>Ajoute des membres pour assigner objectifs et tâches</div>}
+      {dirty&&<button onClick={()=>updateConfig({team})} style={{...btnB,width:"100%",padding:10,marginTop:12,background:C.pr,color:"#fff",borderRadius:8,fontSize:14}}>Enregistrer</button>}
+
+      {editing!==null&&<Overlay open onClose={()=>setEditing(null)} title={editing==="new"?"Nouveau membre":"Modifier"} C={C}>
+        <FG label="Nom" C={C}><input value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})} style={iS} placeholder="Nom complet" autoFocus/></FG>
+        <FG label="Rôle" C={C}><select value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})} style={iS}>{ROLES.map(r=><option key={r} value={r}>{r}</option>)}</select></FG>
+        <FG label="Email" hint="Optionnel" C={C}><input value={draft.email||""} onChange={e=>setDraft({...draft,email:e.target.value})} style={iS} placeholder="email@exemple.com"/></FG>
+        <FG label="Couleur" C={C}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{COLORS.map(co=><button key={co} onClick={()=>setDraft({...draft,color:co})} style={{...btnB,width:32,height:32,borderRadius:16,padding:0,background:co,border:draft.color===co?`3px solid ${C.t1}`:"3px solid transparent"}}/>)}</div></FG>
+        <button onClick={saveDraft} disabled={!(draft.name||"").trim()} style={{...btnB,width:"100%",padding:12,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14,opacity:(draft.name||"").trim()?1:.5}}>{editing==="new"?"Ajouter":"Enregistrer"}</button>
+      </Overlay>}
+    </Card>
+  );
+}
+
+/* ── Pomodoro Config ── */
+function PomodoroConfig({C,iS,cfg,updateConfig}) {
+  const [p,setP]=useState({...cfg.pomodoro});
+  const dirty=JSON.stringify(p)!==JSON.stringify(cfg.pomodoro);
+  return (
+    <Card C={C}>
+      <div style={{fontSize:14,fontWeight:700,color:C.t1,marginBottom:12}}>Réglages Pomodoro</div>
+      <FG label={`Durée de travail : ${p.work} min`} C={C}><input type="range" min={10} max={60} step={5} value={p.work} onChange={e=>setP({...p,work:+e.target.value})} style={{width:"100%",accentColor:C.pr}}/></FG>
+      <FG label={`Pause courte : ${p.shortBreak} min`} C={C}><input type="range" min={1} max={15} step={1} value={p.shortBreak} onChange={e=>setP({...p,shortBreak:+e.target.value})} style={{width:"100%",accentColor:C.ok}}/></FG>
+      <FG label={`Pause longue : ${p.longBreak} min`} C={C}><input type="range" min={10} max={30} step={5} value={p.longBreak} onChange={e=>setP({...p,longBreak:+e.target.value})} style={{width:"100%",accentColor:C.wa}}/></FG>
+      <FG label={`Pause longue toutes les ${p.longBreakEvery} sessions`} C={C}><input type="range" min={2} max={8} step={1} value={p.longBreakEvery} onChange={e=>setP({...p,longBreakEvery:+e.target.value})} style={{width:"100%",accentColor:C.pr}}/></FG>
+      {dirty&&<button onClick={()=>updateConfig({pomodoro:p})} style={{...btnB,width:"100%",padding:10,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14}}>Enregistrer</button>}
+    </Card>
+  );
+}
+
+/* ── Data Config ── */
+function DataConfig({C,iS,data,save}) {
+  const [showReset,setShowReset]=useState(false);
+  const exportData=()=>{
+    const json=JSON.stringify(data,null,2);
+    try{const blob=new Blob([json],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`objectifs-backup-${now()}.json`;document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);}
+    catch{try{navigator.clipboard.writeText(json);}catch{}}
+  };
+  const importData=(e)=>{
+    const file=e.target.files[0];if(!file)return;
+    const reader=new FileReader();
+    reader.onload=(ev)=>{try{const d=JSON.parse(ev.target.result);d.config={...DEFAULT_CONFIG,...(d.config||{}),pomodoro:{...DEFAULT_CONFIG.pomodoro,...((d.config||{}).pomodoro||{})}};save(d);}catch{}};
+    reader.readAsText(file);
+  };
+  const resetAll=()=>{save({goals:[],tasks:[],habits:[],notes:{},archived:[],pomodoroLog:{},config:{...DEFAULT_CONFIG}});setShowReset(false);};
+
+  return (
+    <Card C={C}>
+      <div style={{fontSize:14,fontWeight:700,color:C.t1,marginBottom:14}}>Gestion des données</div>
+
+      <div style={{display:"flex",flexDirection:"column",gap:8}}>
+        <button onClick={exportData} style={{...btnB,width:"100%",padding:"12px 16px",background:C.prl,color:C.pr,borderRadius:8,fontSize:14,justifyContent:"flex-start",gap:10}}>
+          {I.download} Exporter les données (JSON)
+        </button>
+
+        <label style={{...btnB,width:"100%",padding:"12px 16px",background:C.bg,color:C.t1,borderRadius:8,fontSize:14,justifyContent:"flex-start",gap:10,border:`1px solid ${C.b1}`,cursor:"pointer",boxSizing:"border-box"}}>
+          📂 Importer des données
+          <input type="file" accept=".json" onChange={importData} style={{display:"none"}}/>
+        </label>
+
+        <div style={{padding:"12px 0",borderTop:`1px solid ${C.b1}`,marginTop:8}}>
+          <div style={{fontSize:13,color:C.t3,marginBottom:8}}>
+            📊 {data.goals.length} objectifs · {data.tasks.length} tâches · {data.habits.length} habitudes · {Object.keys(data.notes).filter(k=>data.notes[k]).length} notes
+          </div>
+          {!showReset?<button onClick={()=>setShowReset(true)} style={{...btnB,width:"100%",padding:"12px 16px",background:C.erl,color:C.er,borderRadius:8,fontSize:14}}>🗑️ Réinitialiser toutes les données</button>
+          :<div style={{background:C.erl,borderRadius:8,padding:14,border:`1px solid ${C.er}30`}}>
+            <p style={{fontSize:13,color:C.er,fontWeight:600,margin:"0 0 10px"}}>⚠️ Toutes les données seront perdues !</p>
+            <div style={{display:"flex",gap:8}}>
+              <button onClick={()=>setShowReset(false)} style={{...btnB,flex:1,background:C.b1,color:C.t1,borderRadius:8,padding:"8px 12px",fontSize:13}}>Annuler</button>
+              <button onClick={resetAll} style={{...btnB,flex:1,background:C.er,color:"#fff",borderRadius:8,padding:"8px 12px",fontSize:13}}>Confirmer</button>
+            </div>
+          </div>}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ══════════════════════════════════════
+   FORMS (Goal, Task, Habit)
+   ══════════════════════════════════════ */
+function GoalForm({open,onClose,onSave,initial,C,iS,cfg}) {
+  const [f,setF]=useState({title:"",description:"",deadline:"",category:"",assignee:"",tags:[]});
+  useEffect(()=>setF(initial?{title:initial.title||"",description:initial.description||"",deadline:initial.deadline||"",category:initial.category||"",assignee:initial.assignee||"",tags:initial.tags||[]}:{title:"",description:"",deadline:"",category:"",assignee:"",tags:[]}),[initial,open]);
+  const set=(k,v)=>setF(p=>({...p,[k]:v}));
+  const toggleTag=(tid)=>setF(p=>({...p,tags:p.tags.includes(tid)?p.tags.filter(x=>x!==tid):[...p.tags,tid]}));
+  return (
+    <Overlay open={open} onClose={onClose} title={initial?"Modifier l'objectif":"Nouvel objectif"} C={C}>
+      <FG label="Titre" C={C}><input value={f.title} onChange={e=>set("title",e.target.value)} style={iS} placeholder="Objectif…" autoFocus/></FG>
+      <FG label="Description" hint="Optionnel" C={C}><textarea value={f.description} onChange={e=>set("description",e.target.value)} style={{...iS,minHeight:60,resize:"vertical"}} placeholder="Contexte…"/></FG>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <FG label="Catégorie" C={C}><select value={f.category} onChange={e=>set("category",e.target.value)} style={iS}><option value="">—</option>{cfg.categories.map(c=><option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}</select></FG>
+        <FG label="Échéance" C={C}><input type="date" value={f.deadline} onChange={e=>set("deadline",e.target.value)} style={iS}/></FG>
+      </div>
+      {cfg.team.length>0&&<FG label="Responsable" C={C}><select value={f.assignee} onChange={e=>set("assignee",e.target.value)} style={iS}><option value="">Non assigné</option>{cfg.team.map(m=><option key={m.id} value={m.id}>👤 {m.name} ({m.role})</option>)}</select></FG>}
+      {cfg.tags.length>0&&<FG label="Étiquettes" C={C}><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{cfg.tags.map(tg=><Chip key={tg.id} C={C} onClick={()=>toggleTag(tg.id)} color={f.tags.includes(tg.id)?tg.color:C.t3} bg={f.tags.includes(tg.id)?tg.color+"20":C.bg} style={{cursor:"pointer",border:`1.5px solid ${f.tags.includes(tg.id)?tg.color:C.b1}`,fontSize:12}}>{tg.label}</Chip>)}</div></FG>}
+      <button onClick={()=>{if(f.title.trim())onSave({...(initial||{}),title:f.title.trim(),description:f.description.trim(),deadline:f.deadline||null,category:f.category||null,assignee:f.assignee||null,tags:f.tags});}} disabled={!f.title.trim()} style={{...btnB,width:"100%",padding:12,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14,opacity:f.title.trim()?1:.5}}>
+        {initial?"Enregistrer":"Créer l'objectif"}
+      </button>
+    </Overlay>
+  );
+}
+
+function TaskForm({open,onClose,onSave,goals,initial,C,iS,cfg,prefillGoal}) {
+  const [f,setF]=useState({title:"",goalId:"",deadline:"",priority:"",taskType:"",assignee:"",tags:[],notes:"",subtasks:[]});
+  const [subIn,setSubIn]=useState("");
+  useEffect(()=>setF(initial?{title:initial.title||"",goalId:initial.goalId||"",deadline:initial.deadline||"",priority:initial.priority||"",taskType:initial.taskType||"",assignee:initial.assignee||"",tags:initial.tags||[],notes:initial.notes||"",subtasks:initial.subtasks||[]}:{title:"",goalId:prefillGoal||"",deadline:"",priority:"",taskType:"",assignee:"",tags:[],notes:"",subtasks:[]}),[initial,open]);
+  const set=(k,v)=>setF(p=>({...p,[k]:v}));
+  const toggleTag=(tid)=>setF(p=>({...p,tags:p.tags.includes(tid)?p.tags.filter(x=>x!==tid):[...p.tags,tid]}));
+  const addSub=()=>{if(subIn.trim()){setF(p=>({...p,subtasks:[...p.subtasks,{title:subIn.trim(),done:false}]}));setSubIn("");}};
+  const remSub=(i)=>setF(p=>({...p,subtasks:p.subtasks.filter((_,j)=>j!==i)}));
+
+  return (
+    <Overlay open={open} onClose={onClose} title={initial?"Modifier la tâche":"Nouvelle tâche"} C={C}>
+      <FG label="Titre" C={C}><input value={f.title} onChange={e=>set("title",e.target.value)} style={iS} placeholder="Action…" autoFocus/></FG>
+      <FG label="Objectif" C={C}><select value={f.goalId} onChange={e=>set("goalId",e.target.value)} style={iS}><option value="">Aucun</option>{goals.map(g=><option key={g.id} value={g.id}>{g.title}</option>)}</select></FG>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <FG label="Type" C={C}><select value={f.taskType} onChange={e=>set("taskType",e.target.value)} style={iS}><option value="">—</option>{cfg.taskTypes.map(tt=><option key={tt.id} value={tt.id}>{tt.icon} {tt.label}</option>)}</select></FG>
+        <FG label="Priorité" C={C}><select value={f.priority} onChange={e=>set("priority",e.target.value)} style={iS}><option value="">—</option>{cfg.priorities.map(p=><option key={p.id} value={p.id}>{p.dot} {p.label}</option>)}</select></FG>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+        <FG label="Échéance" C={C}><input type="date" value={f.deadline} onChange={e=>set("deadline",e.target.value)} style={iS}/></FG>
+        {cfg.team.length>0&&<FG label="Assigné à" C={C}><select value={f.assignee} onChange={e=>set("assignee",e.target.value)} style={iS}><option value="">—</option>{cfg.team.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></FG>}
+      </div>
+      {cfg.tags.length>0&&<FG label="Étiquettes" C={C}><div style={{display:"flex",gap:6,flexWrap:"wrap"}}>{cfg.tags.map(tg=><Chip key={tg.id} C={C} onClick={()=>toggleTag(tg.id)} color={f.tags.includes(tg.id)?tg.color:C.t3} bg={f.tags.includes(tg.id)?tg.color+"20":C.bg} style={{cursor:"pointer",border:`1.5px solid ${f.tags.includes(tg.id)?tg.color:C.b1}`,fontSize:12}}>{tg.label}</Chip>)}</div></FG>}
+      <FG label="Sous-tâches" C={C}>
+        <div style={{display:"flex",gap:6,marginBottom:6}}><input value={subIn} onChange={e=>setSubIn(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addSub()} style={{...iS,flex:1}} placeholder="Sous-tâche…"/><button onClick={addSub} style={{...btnB,background:C.prl,color:C.pr,borderRadius:8,padding:"8px 14px",fontSize:13}}>+</button></div>
+        {f.subtasks.map((s,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:8,padding:"3px 0"}}><span style={{fontSize:13,color:C.t2,flex:1}}>• {s.title}</span><button onClick={()=>remSub(i)} style={{...btnB,background:"none",color:C.t3,padding:2,fontSize:12}}>✕</button></div>)}
+      </FG>
+      <FG label="Notes" C={C}><textarea value={f.notes} onChange={e=>set("notes",e.target.value)} style={{...iS,minHeight:50,resize:"vertical"}} placeholder="Détails…"/></FG>
+      <button onClick={()=>{if(f.title.trim())onSave({...(initial||{}),title:f.title.trim(),goalId:f.goalId||null,deadline:f.deadline||null,priority:f.priority||null,taskType:f.taskType||null,assignee:f.assignee||null,tags:f.tags,notes:f.notes.trim()||null,subtasks:f.subtasks});}} disabled={!f.title.trim()} style={{...btnB,width:"100%",padding:12,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14,opacity:f.title.trim()?1:.5}}>
+        {initial?"Enregistrer":"Créer la tâche"}
+      </button>
+    </Overlay>
+  );
+}
+
+function HabitForm({open,onClose,onSave,C,iS}) {
+  const [title,setTitle]=useState("");const [icon,setIcon]=useState("⭐");
+  const icons=["⭐","💧","📖","🏃","🧘","💊","✍️","🥗","😴","🎯"];
+  return (
+    <Overlay open={open} onClose={onClose} title="Nouvelle habitude" C={C}>
+      <FG label="Nom" C={C}><input value={title} onChange={e=>setTitle(e.target.value)} style={iS} placeholder="Ex: Lire 30 min" autoFocus/></FG>
+      <FG label="Icône" C={C}><div style={{display:"flex",gap:8,flexWrap:"wrap"}}>{icons.map(ic=><button key={ic} onClick={()=>setIcon(ic)} style={{...btnB,width:40,height:40,borderRadius:10,padding:0,fontSize:20,background:icon===ic?C.prl:C.bg,border:`2px solid ${icon===ic?C.pr:C.b1}`}}>{ic}</button>)}</div></FG>
+      <button onClick={()=>{if(title.trim())onSave({title:title.trim(),icon});}} disabled={!title.trim()} style={{...btnB,width:"100%",padding:12,marginTop:4,background:C.pr,color:"#fff",borderRadius:8,fontSize:14,opacity:title.trim()?1:.5}}>Créer</button>
+    </Overlay>
+  );
+}
+
+    // Render
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(React.createElement(App));
+  </script>
+</body>
+</html>
